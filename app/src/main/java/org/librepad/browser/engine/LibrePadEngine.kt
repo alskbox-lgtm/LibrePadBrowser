@@ -102,6 +102,11 @@ class LibrePadEngine(
     @Volatile
     private var isInitialized = false
 
+    fun warmUpRuntime() {
+        // Trigger lazy GeckoRuntime initialization on the main thread during Application.onCreate
+        val ignored = runtime
+    }
+
     fun ensureInitialized(initialIntentUrl: String? = null) {
         if (isInitialized) {
             if (!initialIntentUrl.isNullOrBlank()) {
@@ -154,7 +159,38 @@ class LibrePadEngine(
             .consoleOutput(false)
             .build()
 
-        return GeckoRuntime.create(appContext, runtimeSettings)
+        val createdRuntime = GeckoRuntime.create(appContext, runtimeSettings)
+        awaitGeckoThreadHandlerReady()
+        return createdRuntime
+    }
+
+    /**
+     * Workaround for upstream GeckoView race condition (`GeckoRuntime.java:191`):
+     * `GeckoRuntime.init()` spawns `GeckoThread` asynchronously and immediately registers
+     * `LifecycleListener` on `ProcessLifecycleOwner`. On fast ARM64 devices, `onResume()` can
+     * fire before `GeckoThread.run()` assigns the non-volatile `ThreadUtils.sGeckoHandler`.
+     * Waiting ~1-3ms and synchronizing on `sGeckoThread` establishes a JMM happens-before edge.
+     */
+    private fun awaitGeckoThreadHandlerReady() {
+        val deadlineNs = System.nanoTime() + 3_000_000_000L // 3s safety cap (typically < 3ms)
+        while (System.nanoTime() < deadlineNs) {
+            val geckoThread = org.mozilla.gecko.util.ThreadUtils.sGeckoThread
+            if (geckoThread != null) {
+                synchronized(geckoThread) {
+                    if (org.mozilla.gecko.util.ThreadUtils.sGeckoHandler != null) {
+                        return
+                    }
+                }
+            } else if (org.mozilla.gecko.util.ThreadUtils.sGeckoHandler != null) {
+                return
+            }
+            try {
+                Thread.sleep(2)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
+            }
+        }
     }
 
     private fun buildContentBlockingSettings(state: LibreWolfPrivacyState): ContentBlocking.Settings {
