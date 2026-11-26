@@ -1,0 +1,34 @@
+{
+  "manifest_version": 2,
+  "name": "LibrePad AI & Gemini Bridge",
+  "version": "1.0.0",
+  "description": "Ponte interna segura do LibrePad para extração contextual da aba e integração Split-View com Google Gemini.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "bridge@librepad.browser",
+      "strict_min_version": "115.0"
+    },
+    "gecko_android": {
+      "strict_min_version": "115.0"
+    }
+  },
+  "permissions": [
+    "geckoViewAddons",
+    "nativeMessaging",
+    "nativeMessagingFromContent",
+    "activeTab",
+    "tabs",
+    "clipboardWrite",
+    "<all_urls>"
+  ],
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content_bridge.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
