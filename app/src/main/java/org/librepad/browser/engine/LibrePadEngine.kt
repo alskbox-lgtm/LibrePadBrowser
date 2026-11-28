@@ -1184,27 +1184,33 @@ class LibrePadEngine(
     }
 
     fun refreshExtensionsList() {
-        runtime.webExtensionController.list().accept { list ->
-            val safe = list ?: emptyList()
-            safe.forEach { registerExtensionDelegates(it) }
-            publishExtensionsUi(safe)
-        }
+        runtime.webExtensionController.list().accept(
+            { list ->
+                val safe = list ?: emptyList()
+                safe.forEach { registerExtensionDelegates(it) }
+                publishExtensionsUi(safe)
+            },
+            { /* ignore transient list error */ }
+        )
     }
 
     private fun publishExtensionsUi(rawList: List<WebExtension>) {
         // Load icons asynchronously if not cached yet
         rawList.forEach { ext ->
             if (!extensionIcons.containsKey(ext.id)) {
-                ext.metaData?.icon?.getBitmap(64)?.accept { bmp ->
-                    if (bmp != null) {
-                        extensionIcons[ext.id] = bmp
-                        _extensions.update { current ->
-                            current.map { item ->
-                                if (item.id == ext.id) item.copy(iconBitmap = bmp) else item
+                ext.metaData?.icon?.getBitmap(64)?.accept(
+                    { bmp ->
+                        if (bmp != null) {
+                            extensionIcons[ext.id] = bmp
+                            _extensions.update { current ->
+                                current.map { item ->
+                                    if (item.id == ext.id) item.copy(iconBitmap = bmp) else item
+                                }
                             }
                         }
-                    }
-                }
+                    },
+                    { /* ignore icon decode failure */ }
+                )
             }
         }
 

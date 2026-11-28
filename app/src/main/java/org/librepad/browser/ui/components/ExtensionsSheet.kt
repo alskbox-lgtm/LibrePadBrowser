@@ -187,7 +187,7 @@ fun ExtensionsManagerSheet(
                     )
                 }
             } else {
-                items(installedExtensions, key = { it.id }) { ext ->
+                items(installedExtensions, key = { "installed_${it.id}" }) { ext ->
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -301,7 +301,7 @@ fun ExtensionsManagerSheet(
                 )
             }
 
-            items(CuratedExtensionCatalog.entries, key = { it.id }) { catalogItem ->
+            items(CuratedExtensionCatalog.entries, key = { "catalog_${it.id}" }) { catalogItem ->
                 val alreadyInstalled = catalogItem.id in installedIds
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
