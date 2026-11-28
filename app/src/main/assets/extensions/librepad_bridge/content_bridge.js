@@ -239,10 +239,89 @@
           port.postMessage(collectPageContext("initial"));
         }
       }, 600);
+
+      scheduleDuckDuckGoExtraction();
     } catch (err) {
       console.warn("[LibrePad Bridge] Session native connect failed:", err);
     }
   }
+
+  let lastDdgQueryKey = "";
+
+  function isDuckDuckGoSearchPage() {
+    const host = window.location.hostname.toLowerCase();
+    if (!host.endsWith("duckduckgo.com")) return false;
+    const params = new URLSearchParams(window.location.search);
+    return Boolean((params.get("q") || "").trim());
+  }
+
+  function extractDuckDuckGoResults() {
+    const params = new URLSearchParams(window.location.search);
+    const query = (params.get("q") || "").trim();
+    if (!query) return null;
+
+    const containers = document.querySelectorAll(
+      '[data-testid="result"], .react-results--main article, .results .result'
+    );
+    const items = [];
+    const seen = new Set();
+
+    for (let i = 0; i < containers.length && items.length < 6; i++) {
+      const card = containers[i];
+      const titleNode = card.querySelector('h2 a, [data-testid="result-title-a"], .result__a');
+      const snippetNode = card.querySelector(
+        '[data-result="snippet"], [data-testid="result-snippet"], .result__snippet'
+      );
+      const title = (titleNode ? titleNode.textContent : "").replace(/\s+/g, " ").trim().slice(0, 95);
+      const snippet = (snippetNode ? snippetNode.textContent : "").replace(/\s+/g, " ").trim().slice(0, 175);
+      if (title && snippet && !seen.has(title)) {
+        seen.add(title);
+        items.push({ title, snippet });
+      }
+    }
+
+    if (items.length === 0) return null;
+    return { query, url: window.location.href, results: items };
+  }
+
+  function scheduleDuckDuckGoExtraction(attempt = 0) {
+    if (!port || !isDuckDuckGoSearchPage()) return;
+    const currentKey = window.location.href;
+    if (currentKey === lastDdgQueryKey) return;
+
+    const payload = extractDuckDuckGoResults();
+    if (payload && payload.results.length >= 2) {
+      lastDdgQueryKey = currentKey;
+      port.postMessage({
+        type: "DDG_SEARCH_RESULTS",
+        query: payload.query,
+        url: payload.url,
+        results: payload.results
+      });
+      return;
+    }
+
+    if (attempt < 12) {
+      setTimeout(() => scheduleDuckDuckGoExtraction(attempt + 1), 280);
+    } else if (payload) {
+      lastDdgQueryKey = currentKey;
+      port.postMessage({
+        type: "DDG_SEARCH_RESULTS",
+        query: payload.query,
+        url: payload.url,
+        results: payload.results
+      });
+    }
+  }
+
+  // Watch SPA URL changes on DuckDuckGo (pushState / popstate)
+  let lastObservedHref = window.location.href;
+  setInterval(() => {
+    if (window.location.href !== lastObservedHref) {
+      lastObservedHref = window.location.href;
+      scheduleDuckDuckGoExtraction(0);
+    }
+  }, 600);
 
   document.addEventListener("selectionchange", () => {
     if (!port) return;

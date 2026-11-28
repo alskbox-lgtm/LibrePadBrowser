@@ -87,6 +87,16 @@ class LibrePadEngine(
     private val _statusEvents = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val statusEvents: SharedFlow<String> = _statusEvents.asSharedFlow()
 
+    // DuckDuckGo AI Overview Search Events
+    data class DuckDuckGoSearchEvent(
+        val tabId: String,
+        val query: String,
+        val snippets: List<Pair<String, String>>
+    )
+
+    private val _ddgSearchEvents = MutableSharedFlow<DuckDuckGoSearchEvent>(extraBufferCapacity = 8)
+    val ddgSearchEvents: SharedFlow<DuckDuckGoSearchEvent> = _ddgSearchEvents.asSharedFlow()
+
     // External Activity Hooks (File Picker for Gemini uploads & Runtime Android Permissions)
     var filePickerLauncher: ((mimeTypes: Array<String>, multiple: Boolean, callback: (Array<Uri>?) -> Unit) -> Unit)? = null
     var androidPermissionLauncher: ((permissions: Array<String>, callback: (Boolean) -> Unit) -> Unit)? = null
@@ -553,6 +563,7 @@ class LibrePadEngine(
                 hasUserGesture: Boolean
             ) {
                 val safeUrl = url ?: return
+                val isDdgSearch = safeUrl.contains("duckduckgo.com") && safeUrl.contains("q=")
                 updateTab(tabId) { tab ->
                     tab.copy(
                         url = safeUrl,
@@ -560,7 +571,8 @@ class LibrePadEngine(
                             PageContextSnapshot(url = safeUrl, title = tab.title)
                         } else {
                             tab.pageContext
-                        }
+                        },
+                        ddgAiOverview = if (isDdgSearch) tab.ddgAiOverview else null
                     )
                 }
             }
@@ -1459,6 +1471,43 @@ class LibrePadEngine(
                     emitStatus("Prompt copiado! Faça login na conta Google no Gemini e cole (Ctrl+V).")
                 }
             }
+
+            "DDG_SEARCH_RESULTS" -> {
+                if (!isGeminiSplit) {
+                    val query = json.optString("query").trim()
+                    val arr = json.optJSONArray("results")
+                    if (query.isNotBlank() && arr != null && arr.length() > 0) {
+                        val snippets = buildList {
+                            for (i in 0 until arr.length()) {
+                                val obj = arr.optJSONObject(i) ?: continue
+                                val title = obj.optString("title").trim()
+                                val snippet = obj.optString("snippet").trim()
+                                if (title.isNotBlank() && snippet.isNotBlank()) {
+                                    add(title to snippet)
+                                }
+                            }
+                        }
+                        if (snippets.isNotEmpty()) {
+                            _ddgSearchEvents.tryEmit(
+                                DuckDuckGoSearchEvent(
+                                    tabId = tabId,
+                                    query = query,
+                                    snippets = snippets
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun updateTabDdgAiOverview(
+        tabId: String,
+        transform: (DuckDuckGoAiOverview?) -> DuckDuckGoAiOverview?
+    ) {
+        updateTab(tabId) { tab ->
+            tab.copy(ddgAiOverview = transform(tab.ddgAiOverview))
         }
     }
 

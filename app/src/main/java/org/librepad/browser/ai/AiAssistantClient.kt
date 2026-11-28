@@ -281,4 +281,138 @@ class AiAssistantClient(
                 .ifBlank { "Resposta vazia do modelo." }
         }
     }
+
+    /**
+     * Google AI Overview-style search synthesizer for DuckDuckGo.
+     * Reuses the exact same configured API ([AiSettingsState]) while minimizing token burn:
+     * sends only top 5 compact snippets (~150-240 input tokens) and caps output at 260 tokens.
+     */
+    suspend fun summarizeDuckDuckGoSearch(
+        query: String,
+        snippets: List<Pair<String, String>>,
+        settings: AiSettingsState
+    ): Result<Pair<String, String>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val compactSnippets = snippets.take(5).mapIndexed { idx, (title, snippet) ->
+                "${idx + 1}. ${title.take(85)}: ${snippet.take(160)}"
+            }.joinToString("\n")
+
+            val compactSystem = "Você é o Modo IA de busca (estilo Google AI Overview). " +
+                "Responda em português direto, em no máximo 1 parágrafo curto + 3 tópicos (máx. 110 palavras), usando apenas os trechos."
+            val compactPrompt = "Busca: $query\nFontes:\n$compactSnippets"
+
+            when (settings.backendProvider) {
+                AiBackendProvider.OFFLINE_EXTRACTIVE -> {
+                    buildLocalSnippetOverview(query, snippets) to "Local Offline (0 tokens)"
+                }
+
+                AiBackendProvider.GEMINI_API -> {
+                    if (settings.geminiApiKey.isBlank()) {
+                        buildLocalSnippetOverview(query, snippets) to "Síntese Local (Configure Gemini API ⚙️ para IA generativa)"
+                    } else {
+                        val cleanModel = settings.geminiModel.trim().removePrefix("models/").ifBlank { "gemini-2.5-flash" }
+                        val url = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent?key=${settings.geminiApiKey.trim()}"
+                        val payload = JSONObject().apply {
+                            put(
+                                "systemInstruction",
+                                JSONObject().put("parts", JSONArray().put(JSONObject().put("text", compactSystem)))
+                            )
+                            put(
+                                "contents",
+                                JSONArray().put(
+                                    JSONObject().apply {
+                                        put("role", "user")
+                                        put("parts", JSONArray().put(JSONObject().put("text", compactPrompt)))
+                                    }
+                                )
+                            )
+                            put(
+                                "generationConfig",
+                                JSONObject().apply {
+                                    put("temperature", 0.2)
+                                    put("maxOutputTokens", 260)
+                                }
+                            )
+                        }
+                        val req = Request.Builder().url(url).post(payload.toString().toRequestBody(jsonMediaType)).build()
+                        httpClient.newCall(req).execute().use { res ->
+                            val body = res.body?.string().orEmpty()
+                            if (!res.isSuccessful) throw IllegalStateException("HTTP ${res.code}")
+                            val text = JSONObject(body)
+                                .optJSONArray("candidates")
+                                ?.optJSONObject(0)
+                                ?.optJSONObject("content")
+                                ?.optJSONArray("parts")
+                                ?.optJSONObject(0)
+                                ?.optString("text")
+                                ?.trim()
+                                .orEmpty()
+                            text.ifBlank { buildLocalSnippetOverview(query, snippets) } to "Gemini • Econômico"
+                        }
+                    }
+                }
+
+                AiBackendProvider.OLLAMA_LOCAL -> {
+                    val base = settings.ollamaEndpoint.trim().trimEnd('/')
+                    val url = if (base.endsWith("/api/chat")) base else "$base/api/chat"
+                    val messages = JSONArray()
+                        .put(JSONObject().put("role", "system").put("content", compactSystem))
+                        .put(JSONObject().put("role", "user").put("content", compactPrompt))
+                    val payload = JSONObject().apply {
+                        put("model", settings.ollamaModel.trim().ifBlank { "gemma3:4b" })
+                        put("messages", messages)
+                        put("stream", false)
+                        put("options", JSONObject().put("num_predict", 220).put("temperature", 0.2))
+                    }
+                    val req = Request.Builder().url(url).post(payload.toString().toRequestBody(jsonMediaType)).build()
+                    httpClient.newCall(req).execute().use { res ->
+                        val body = res.body?.string().orEmpty()
+                        if (!res.isSuccessful) throw IllegalStateException("HTTP ${res.code}")
+                        val text = JSONObject(body).optJSONObject("message")?.optString("content")?.trim().orEmpty()
+                        text.ifBlank { buildLocalSnippetOverview(query, snippets) } to "Ollama • Econômico"
+                    }
+                }
+
+                AiBackendProvider.OPENAI_COMPAT -> {
+                    val base = settings.openAiEndpoint.trim().trimEnd('/')
+                    val url = if (base.endsWith("/chat/completions")) base else "$base/chat/completions"
+                    val messages = JSONArray()
+                        .put(JSONObject().put("role", "system").put("content", compactSystem))
+                        .put(JSONObject().put("role", "user").put("content", compactPrompt))
+                    val payload = JSONObject().apply {
+                        put("model", settings.openAiModel.trim().ifBlank { "local-model" })
+                        put("messages", messages)
+                        put("max_tokens", 240)
+                        put("temperature", 0.2)
+                    }
+                    val reqB = Request.Builder().url(url).post(payload.toString().toRequestBody(jsonMediaType))
+                    if (settings.openAiApiKey.isNotBlank()) {
+                        reqB.header("Authorization", "Bearer ${settings.openAiApiKey.trim()}")
+                    }
+                    httpClient.newCall(reqB.build()).execute().use { res ->
+                        val body = res.body?.string().orEmpty()
+                        if (!res.isSuccessful) throw IllegalStateException("HTTP ${res.code}")
+                        val text = JSONObject(body)
+                            .optJSONArray("choices")
+                            ?.optJSONObject(0)
+                            ?.optJSONObject("message")
+                            ?.optString("content")
+                            ?.trim()
+                            .orEmpty()
+                        text.ifBlank { buildLocalSnippetOverview(query, snippets) } to "IA API • Econômico"
+                    }
+                }
+            }
+        }
+    }
+
+    private fun buildLocalSnippetOverview(query: String, snippets: List<Pair<String, String>>): String {
+        if (snippets.isEmpty()) return "Sem trechos suficientes para resumir \"$query\"."
+        return buildString {
+            appendLine("Resumo rápido de **$query** a partir dos principais resultados:")
+            snippets.take(3).forEach { (title, snippet) ->
+                appendLine("• **$title**: $snippet")
+            }
+        }.trim()
+    }
 }

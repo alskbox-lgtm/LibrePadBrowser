@@ -90,7 +90,8 @@ data class LibreWolfPrivacyState(
     val dohProvider: DohProvider = DohProvider.QUAD9,
     val customDohUri: String = "https://dns.quad9.net/dns-query",
     val searchEngine: SearchEngine = SearchEngine.DUCKDUCKGO,
-    val defaultDesktopModeOnTablets: Boolean = true
+    val defaultDesktopModeOnTablets: Boolean = true,
+    val duckDuckGoAiMode: Boolean = true
 ) {
     val effectiveDohUri: String
         get() = if (dohProvider == DohProvider.CUSTOM) {
@@ -122,7 +123,8 @@ class PrivacyPreferencesRepository(context: Context) {
             dohProvider = runCatching { DohProvider.valueOf(dohProviderName) }.getOrDefault(DohProvider.QUAD9),
             customDohUri = prefs.getString("custom_doh_uri", DohProvider.QUAD9.uri) ?: DohProvider.QUAD9.uri,
             searchEngine = runCatching { SearchEngine.valueOf(searchName) }.getOrDefault(SearchEngine.DUCKDUCKGO),
-            defaultDesktopModeOnTablets = prefs.getBoolean("desktop_on_tablets", true)
+            defaultDesktopModeOnTablets = prefs.getBoolean("desktop_on_tablets", true),
+            duckDuckGoAiMode = prefs.getBoolean("ddg_ai_mode", true)
         )
     }
 
@@ -141,6 +143,7 @@ class PrivacyPreferencesRepository(context: Context) {
             .putString("custom_doh_uri", state.customDohUri)
             .putString("search_engine", state.searchEngine.name)
             .putBoolean("desktop_on_tablets", state.defaultDesktopModeOnTablets)
+            .putBoolean("ddg_ai_mode", state.duckDuckGoAiMode)
             .apply()
     }
 }

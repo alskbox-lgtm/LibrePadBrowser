@@ -16,8 +16,10 @@ import org.librepad.browser.ai.AiSettingsState
 import org.librepad.browser.ai.GeminiBridgeFormatter
 import org.librepad.browser.ai.QuickAiAction
 import org.librepad.browser.ai.SplitPanelMode
+import org.librepad.browser.engine.DuckDuckGoAiOverview
 import org.librepad.browser.engine.LibrePadEngine
 import org.librepad.browser.privacy.LibreWolfPrivacyState
+import org.librepad.browser.privacy.SearchEngine
 
 class BrowserViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -66,6 +68,104 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private val _showTabSwitcherSheet = MutableStateFlow(false)
     val showTabSwitcherSheet: StateFlow<Boolean> = _showTabSwitcherSheet.asStateFlow()
+
+    // LRU cache for DuckDuckGo AI summaries (0 extra tokens on repeated/back-forward searches)
+    private val ddgSummaryCache = object : LinkedHashMap<String, Pair<String, String>>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<String, String>>?): Boolean {
+            return size > 30
+        }
+    }
+
+    init {
+        viewModelScope.launch {
+            engine.ddgSearchEvents.collect { event ->
+                if (_privacyState.value.duckDuckGoAiMode) {
+                    summarizeDuckDuckGoSearch(event)
+                }
+            }
+        }
+    }
+
+    private fun summarizeDuckDuckGoSearch(event: LibrePadEngine.DuckDuckGoSearchEvent) {
+        val settings = _aiSettings.value
+        val cacheKey = "${settings.backendProvider.name}:${event.query.lowercase().trim()}"
+        val cached = ddgSummaryCache[cacheKey]
+        if (cached != null) {
+            engine.updateTabDdgAiOverview(event.tabId) {
+                DuckDuckGoAiOverview(
+                    query = event.query,
+                    summary = cached.first,
+                    providerBadge = "${cached.second} (Cache)",
+                    isLoading = false
+                )
+            }
+            return
+        }
+
+        engine.updateTabDdgAiOverview(event.tabId) {
+            DuckDuckGoAiOverview(
+                query = event.query,
+                isLoading = true
+            )
+        }
+
+        viewModelScope.launch {
+            val result = aiClient.summarizeDuckDuckGoSearch(
+                query = event.query,
+                snippets = event.snippets,
+                settings = settings
+            )
+            result.fold(
+                onSuccess = { (summary, badge) ->
+                    ddgSummaryCache[cacheKey] = summary to badge
+                    engine.updateTabDdgAiOverview(event.tabId) {
+                        DuckDuckGoAiOverview(
+                            query = event.query,
+                            summary = summary,
+                            providerBadge = badge,
+                            isLoading = false
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    engine.updateTabDdgAiOverview(event.tabId) {
+                        DuckDuckGoAiOverview(
+                            query = event.query,
+                            summary = "Não foi possível resumir agora (${err.message ?: "erro de rede"}).",
+                            providerBadge = "Erro",
+                            isLoading = false
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun toggleGoogleDuckDuckGoSwitch() {
+        val current = _privacyState.value.searchEngine
+        val next = if (current == SearchEngine.GOOGLE) SearchEngine.DUCKDUCKGO else SearchEngine.GOOGLE
+        updatePrivacyState { it.copy(searchEngine = next) }
+    }
+
+    fun selectSearchEngine(engineChoice: SearchEngine) {
+        updatePrivacyState { it.copy(searchEngine = engineChoice) }
+    }
+
+    fun toggleDuckDuckGoAiMode() {
+        updatePrivacyState { it.copy(duckDuckGoAiMode = !it.duckDuckGoAiMode) }
+    }
+
+    fun toggleDdgOverviewCollapsed(tabId: String) {
+        engine.updateTabDdgAiOverview(tabId) { cur ->
+            cur?.copy(isCollapsed = !cur.isCollapsed)
+        }
+    }
+
+    fun dismissDdgOverview(tabId: String) {
+        engine.updateTabDdgAiOverview(tabId) { cur ->
+            cur?.copy(isDismissed = true)
+        }
+    }
 
     fun toggleAiSidebar(forceOpen: Boolean? = null) {
         val next = forceOpen ?: !_isAiSidebarOpen.value

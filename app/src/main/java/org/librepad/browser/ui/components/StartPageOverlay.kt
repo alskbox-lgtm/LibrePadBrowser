@@ -57,7 +57,9 @@ import androidx.compose.ui.unit.sp
 import org.librepad.browser.privacy.BrowserUrlResolver
 import org.librepad.browser.privacy.DohMode
 import org.librepad.browser.privacy.LibreWolfPrivacyState
+import org.librepad.browser.privacy.SearchEngine
 import org.librepad.browser.ui.theme.GeminiViolet
+import org.librepad.browser.ui.theme.GeminiVioletContainer
 import org.librepad.browser.ui.theme.PrivatePurple
 import org.librepad.browser.ui.theme.ShieldEmerald
 import org.librepad.browser.ui.theme.WolfCyan
@@ -80,6 +82,8 @@ fun StartPageOverlay(
     privacyState: LibreWolfPrivacyState,
     installedExtensionsCount: Int,
     onNavigate: (String) -> Unit,
+    onSelectSearchEngine: (SearchEngine) -> Unit,
+    onToggleDdgAiMode: () -> Unit,
     onOpenGeminiSplit: () -> Unit,
     onOpenExtensions: () -> Unit,
     onOpenShield: () -> Unit,
@@ -213,7 +217,92 @@ fun StartPageOverlay(
                 }
             }
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(22.dp))
+
+            // Quick Search Engine Switch (DuckDuckGo <-> Google) + DDG AI Mode Toggle
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                val isDdg = privacyState.searchEngine == SearchEngine.DUCKDUCKGO
+                val isGoogle = privacyState.searchEngine == SearchEngine.GOOGLE
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(WolfSurface)
+                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(50))
+                        .padding(4.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (isDdg) Color(0xFFEA580C).copy(alpha = 0.25f) else Color.Transparent)
+                            .clickable { onSelectSearchEngine(SearchEngine.DUCKDUCKGO) }
+                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "🦆 DuckDuckGo",
+                            fontSize = 12.5.sp,
+                            fontWeight = if (isDdg) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isDdg) Color(0xFFFB923C) else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (isGoogle) Color(0xFF2563EB).copy(alpha = 0.28f) else Color.Transparent)
+                            .clickable { onSelectSearchEngine(SearchEngine.GOOGLE) }
+                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "G Google",
+                            fontSize = 12.5.sp,
+                            fontWeight = if (isGoogle) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isGoogle) Color(0xFF60A5FA) else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (isDdg) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                if (privacyState.duckDuckGoAiMode) GeminiVioletContainer
+                                else WolfSurface
+                            )
+                            .border(
+                                1.dp,
+                                if (privacyState.duckDuckGoAiMode) GeminiViolet.copy(alpha = 0.65f)
+                                else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                                RoundedCornerShape(50)
+                            )
+                            .clickable { onToggleDdgAiMode() }
+                            .padding(horizontal = 13.dp, vertical = 9.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = if (privacyState.duckDuckGoAiMode) GeminiViolet else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (privacyState.duckDuckGoAiMode) "Modo IA DuckDuckGo: ON (Econômico)"
+                            else "Modo IA DuckDuckGo: OFF",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (privacyState.duckDuckGoAiMode) GeminiViolet else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
 
             // Hero Search Box
             OutlinedTextField(

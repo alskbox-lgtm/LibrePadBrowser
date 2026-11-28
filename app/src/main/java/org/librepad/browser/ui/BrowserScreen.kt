@@ -3,6 +3,7 @@ package org.librepad.browser.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,14 +24,21 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -39,6 +48,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -172,6 +182,7 @@ fun BrowserScreen(
                     isTabletLayout = isTabletLayout,
                     isAiSidebarOpen = isAiSidebarOpen,
                     searchEngine = privacyState.searchEngine,
+                    duckDuckGoAiMode = privacyState.duckDuckGoAiMode,
                     enabledExtensions = installedExtensions.filter { it.enabled },
                     omniboxFocusRequester = omniboxFocusRequester,
                     onBack = { engine.goBackActiveTab() },
@@ -181,6 +192,8 @@ fun BrowserScreen(
                         else engine.reloadActiveTab()
                     },
                     onSubmitUrl = { engine.loadInputInActiveTab(it) },
+                    onToggleGoogleDdg = { viewModel.toggleGoogleDuckDuckGoSwitch() },
+                    onToggleDdgAiMode = { viewModel.toggleDuckDuckGoAiMode() },
                     onOpenShield = { viewModel.setShowShieldSheet(true) },
                     onClickExtensionIcon = { engine.triggerExtensionActionOrOptions(it) },
                     onOpenExtensionsManager = { viewModel.setShowExtensionsSheet(true) },
@@ -224,15 +237,142 @@ fun BrowserScreen(
                                     privacyState = privacyState,
                                     installedExtensionsCount = installedExtensions.size,
                                     onNavigate = { engine.loadInputInActiveTab(it) },
+                                    onSelectSearchEngine = { viewModel.selectSearchEngine(it) },
+                                    onToggleDdgAiMode = { viewModel.toggleDuckDuckGoAiMode() },
                                     onOpenGeminiSplit = { viewModel.toggleAiSidebar(true) },
                                     onOpenExtensions = { viewModel.setShowExtensionsSheet(true) },
                                     onOpenShield = { viewModel.setShowShieldSheet(true) }
                                 )
                             } else {
-                                GeckoWebViewport(
-                                    session = activeTab.session,
-                                    modifier = Modifier.fillMaxSize()
-                                )
+                                Column(modifier = Modifier.fillMaxSize()) {
+                                    // Google-AI-Overview-style automatic summary card for DuckDuckGo searches
+                                    val ddgOverview = activeTab.ddgAiOverview
+                                    if (privacyState.duckDuckGoAiMode &&
+                                        ddgOverview != null &&
+                                        !ddgOverview.isDismissed
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(WolfSurface)
+                                                .border(
+                                                    1.dp,
+                                                    GeminiViolet.copy(alpha = 0.55f),
+                                                    RoundedCornerShape(14.dp)
+                                                )
+                                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.AutoAwesome,
+                                                    contentDescription = null,
+                                                    tint = GeminiViolet,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(Modifier.width(7.dp))
+                                                Text(
+                                                    text = "Modo IA • DuckDuckGo",
+                                                    fontSize = 12.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = GeminiViolet
+                                                )
+                                                if (ddgOverview.providerBadge.isNotBlank()) {
+                                                    Spacer(Modifier.width(8.dp))
+                                                    Text(
+                                                        text = ddgOverview.providerBadge,
+                                                        fontSize = 10.5.sp,
+                                                        color = WolfCyan,
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(6.dp))
+                                                            .background(WolfNavyBg)
+                                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                                Spacer(Modifier.weight(1f))
+                                                if (!ddgOverview.isLoading && ddgOverview.summary.isNotBlank()) {
+                                                    TextButton(
+                                                        onClick = {
+                                                            viewModel.sendActivePageToGeminiWeb(
+                                                                customInstruction = "Aprofunde a resposta para a busca: \"${ddgOverview.query}\"\n\nResumo inicial:\n${ddgOverview.summary}"
+                                                            )
+                                                        }
+                                                    ) {
+                                                        Text("Aprofundar", fontSize = 11.sp, color = WolfCyan)
+                                                    }
+                                                }
+                                                IconButton(
+                                                    onClick = { viewModel.toggleDdgOverviewCollapsed(activeTab.id) },
+                                                    modifier = Modifier.size(26.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (ddgOverview.isCollapsed) Icons.Default.KeyboardArrowDown
+                                                        else Icons.Default.KeyboardArrowUp,
+                                                        contentDescription = "Recolher/Expandir",
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = { viewModel.dismissDdgOverview(activeTab.id) },
+                                                    modifier = Modifier.size(26.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Close,
+                                                        contentDescription = "Fechar resumo",
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+
+                                            if (!ddgOverview.isCollapsed) {
+                                                Spacer(Modifier.height(4.dp))
+                                                if (ddgOverview.isLoading) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        modifier = Modifier.padding(vertical = 4.dp)
+                                                    ) {
+                                                        CircularProgressIndicator(
+                                                            modifier = Modifier.size(15.dp),
+                                                            strokeWidth = 2.dp,
+                                                            color = GeminiViolet
+                                                        )
+                                                        Spacer(Modifier.width(8.dp))
+                                                        Text(
+                                                            text = "Sintetizando resultados de \"${ddgOverview.query}\" (modo econômico)…",
+                                                            fontSize = 12.sp,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                } else {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .heightIn(max = 175.dp)
+                                                            .verticalScroll(rememberScrollState())
+                                                    ) {
+                                                        Text(
+                                                            text = ddgOverview.summary,
+                                                            fontSize = 13.sp,
+                                                            lineHeight = 18.sp,
+                                                            color = MaterialTheme.colorScheme.onSurface
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    GeckoWebViewport(
+                                        session = activeTab.session,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f)
+                                    )
+                                }
                             }
 
                             // Floating Stylus/Touch Selection Action Button when text is highlighted

@@ -85,12 +85,15 @@ fun BrowserToolbar(
     isTabletLayout: Boolean,
     isAiSidebarOpen: Boolean,
     searchEngine: SearchEngine,
+    duckDuckGoAiMode: Boolean,
     enabledExtensions: List<InstalledExtensionUi>,
     omniboxFocusRequester: FocusRequester,
     onBack: () -> Unit,
     onForward: () -> Unit,
     onReloadOrStop: () -> Unit,
     onSubmitUrl: (String) -> Unit,
+    onToggleGoogleDdg: () -> Unit,
+    onToggleDdgAiMode: () -> Unit,
     onOpenShield: () -> Unit,
     onClickExtensionIcon: (InstalledExtensionUi) -> Unit,
     onOpenExtensionsManager: () -> Unit,
@@ -101,6 +104,7 @@ fun BrowserToolbar(
 ) {
     val focusManager = LocalFocusManager.current
     var isEditing by remember { mutableStateOf(false) }
+    var selectAllOnTap by remember { mutableStateOf(false) }
     val displayUrl = remember(activeTab?.url) {
         val raw = activeTab?.url.orEmpty()
         if (raw == BrowserUrlResolver.HOME_URI) "" else raw
@@ -110,6 +114,13 @@ fun BrowserToolbar(
     LaunchedEffect(displayUrl, isEditing) {
         if (!isEditing) {
             textValue = TextFieldValue(displayUrl)
+        }
+    }
+
+    LaunchedEffect(isEditing) {
+        if (isEditing && selectAllOnTap) {
+            kotlinx.coroutines.delay(140)
+            selectAllOnTap = false
         }
     }
 
@@ -242,7 +253,15 @@ fun BrowserToolbar(
                         }
                         BasicTextField(
                             value = textValue,
-                            onValueChange = { textValue = it },
+                            onValueChange = { next ->
+                                textValue = if (selectAllOnTap && next.text == textValue.text && next.text.isNotEmpty()) {
+                                    selectAllOnTap = false
+                                    next.copy(selection = TextRange(0, next.text.length))
+                                } else {
+                                    selectAllOnTap = false
+                                    next
+                                }
+                            },
                             singleLine = true,
                             textStyle = TextStyle(
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -262,9 +281,12 @@ fun BrowserToolbar(
                                 .onFocusChanged { state ->
                                     isEditing = state.isFocused
                                     if (state.isFocused && textValue.text.isNotEmpty()) {
+                                        selectAllOnTap = true
                                         textValue = textValue.copy(
                                             selection = TextRange(0, textValue.text.length)
                                         )
+                                    } else if (!state.isFocused) {
+                                        selectAllOnTap = false
                                     }
                                 }
                         )
@@ -279,6 +301,71 @@ fun BrowserToolbar(
                                 imageVector = Icons.Default.Clear,
                                 contentDescription = "Limpar",
                                 modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.width(5.dp))
+
+                // Quick Google <-> DuckDuckGo Switch Pill (+ DDG AI Mode badge)
+                val isGoogle = searchEngine == SearchEngine.GOOGLE
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(WolfNavyBg)
+                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 4.dp, vertical = 3.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(if (!isGoogle) Color(0xFFEA580C).copy(alpha = 0.25f) else Color.Transparent)
+                            .clickable { if (isGoogle) onToggleGoogleDdg() }
+                            .padding(horizontal = 7.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "DDG",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (!isGoogle) Color(0xFFFB923C) else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(if (isGoogle) Color(0xFF2563EB).copy(alpha = 0.28f) else Color.Transparent)
+                            .clickable { if (!isGoogle) onToggleGoogleDdg() }
+                            .padding(horizontal = 7.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "G",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isGoogle) Color(0xFF60A5FA) else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (!isGoogle && isTabletLayout) {
+                        Spacer(Modifier.width(3.dp))
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(
+                                    if (duckDuckGoAiMode) GeminiVioletContainer else Color.Transparent
+                                )
+                                .clickable { onToggleDdgAiMode() }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "✨IA",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (duckDuckGoAiMode) GeminiViolet else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }

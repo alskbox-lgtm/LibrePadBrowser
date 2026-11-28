@@ -5,6 +5,15 @@ import org.librepad.browser.privacy.BrowserUrlResolver
 import org.mozilla.geckoview.GeckoSession
 import java.util.UUID
 
+data class DuckDuckGoAiOverview(
+    val query: String = "",
+    val summary: String = "",
+    val providerBadge: String = "",
+    val isLoading: Boolean = false,
+    val isCollapsed: Boolean = false,
+    val isDismissed: Boolean = false
+)
+
 data class BrowserTab(
     val id: String = UUID.randomUUID().toString(),
     val session: GeckoSession,
@@ -20,6 +29,7 @@ data class BrowserTab(
     val canGoForward: Boolean = false,
     val blockedTrackersCount: Int = 0,
     val pageContext: PageContextSnapshot = PageContextSnapshot(),
+    val ddgAiOverview: DuckDuckGoAiOverview? = null,
     val parentTabId: String? = null,
     val isPopupChild: Boolean = false
 ) {
