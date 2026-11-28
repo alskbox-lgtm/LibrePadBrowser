@@ -140,10 +140,8 @@ class AiAssistantClient(
             )
         }
 
-        val request = Request.Builder()
-            .url(url)
-            .post(payload.toString().toRequestBody(jsonMediaType))
-            .build()
+        val cleanToken = apiKey.trim()
+        val request = buildGeminiRequest(cleanModel, cleanToken, payload)
 
         httpClient.newCall(request).execute().use { response ->
             val rawBody = response.body?.string().orEmpty()
@@ -308,10 +306,9 @@ class AiAssistantClient(
 
                 AiBackendProvider.GEMINI_API -> {
                     if (settings.geminiApiKey.isBlank()) {
-                        buildLocalSnippetOverview(query, snippets) to "Síntese Local (Configure Gemini API ⚙️ para IA generativa)"
+                        buildLocalSnippetOverview(query, snippets) to "Síntese Local (Conecte sua Conta Google ⚙️ para IA)"
                     } else {
                         val cleanModel = settings.geminiModel.trim().removePrefix("models/").ifBlank { "gemini-2.5-flash" }
-                        val url = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent?key=${settings.geminiApiKey.trim()}"
                         val payload = JSONObject().apply {
                             put(
                                 "systemInstruction",
@@ -334,7 +331,7 @@ class AiAssistantClient(
                                 }
                             )
                         }
-                        val req = Request.Builder().url(url).post(payload.toString().toRequestBody(jsonMediaType)).build()
+                        val req = buildGeminiRequest(cleanModel, settings.geminiApiKey.trim(), payload)
                         httpClient.newCall(req).execute().use { res ->
                             val body = res.body?.string().orEmpty()
                             if (!res.isSuccessful) throw IllegalStateException("HTTP ${res.code}")
@@ -403,6 +400,28 @@ class AiAssistantClient(
                     }
                 }
             }
+        }
+    }
+
+    private fun buildGeminiRequest(
+        cleanModel: String,
+        tokenOrKey: String,
+        payload: JSONObject
+    ): Request {
+        val baseUrl = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent"
+        val isOAuthToken = tokenOrKey.startsWith("ya29.")
+        val builder = Request.Builder()
+            .post(payload.toString().toRequestBody(jsonMediaType))
+
+        return if (isOAuthToken) {
+            builder
+                .url(baseUrl)
+                .header("Authorization", "Bearer $tokenOrKey")
+                .build()
+        } else {
+            builder
+                .url("$baseUrl?key=$tokenOrKey")
+                .build()
         }
     }
 

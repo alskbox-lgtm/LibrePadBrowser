@@ -556,6 +556,13 @@ fun BrowserScreen(
         if (showAiSettingsDialog) {
             AiSettingsDialog(
                 settings = aiSettings,
+                onOpenGoogleTokenLogin = {
+                    viewModel.toggleAiSidebar(false)
+                    engine.createTab(
+                        initialUrl = "https://aistudio.google.com/app/apikey",
+                        selectTab = true
+                    )
+                },
                 onSave = { updated -> viewModel.updateAiSettings { updated } },
                 onDismiss = { viewModel.setShowAiSettingsDialog(false) }
             )

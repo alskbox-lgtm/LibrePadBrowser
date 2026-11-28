@@ -84,6 +84,16 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
         }
+        viewModelScope.launch {
+            engine.capturedGoogleTokenEvents.collect { token ->
+                updateAiSettings {
+                    it.copy(
+                        backendProvider = org.librepad.browser.ai.AiBackendProvider.GEMINI_API,
+                        geminiApiKey = token
+                    )
+                }
+            }
+        }
     }
 
     private fun summarizeDuckDuckGoSearch(event: LibrePadEngine.DuckDuckGoSearchEvent) {

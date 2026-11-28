@@ -34,11 +34,13 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -513,6 +515,7 @@ private fun NativeContextualChatContent(
 @Composable
 fun AiSettingsDialog(
     settings: AiSettingsState,
+    onOpenGoogleTokenLogin: () -> Unit,
     onSave: (AiSettingsState) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -542,10 +545,10 @@ fun AiSettingsDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
+                    .verticalScroll(rememberScrollState())
             ) {
                 Text(
-                    text = "Motor do Assistente Contextual da Página:",
+                    text = "Motor do Assistente Contextual & DuckDuckGo IA:",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = WolfCyan
@@ -563,10 +566,31 @@ fun AiSettingsDialog(
 
                 when (provider) {
                     AiBackendProvider.GEMINI_API -> {
+                        FilledTonalButton(
+                            onClick = {
+                                onDismiss()
+                                onOpenGoogleTokenLogin()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AccountCircle,
+                                contentDescription = null,
+                                tint = WolfCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Entrar com Google para conectar Token (AI Studio)")
+                        }
+                        Text(
+                            text = "Ao criar ou copiar sua chave no Google AI Studio logado, o LibrePad captura e salva o token automaticamente.",
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         OutlinedTextField(
                             value = geminiKey,
                             onValueChange = { geminiKey = it },
-                            label = { Text("Google Gemini API Key (AIza...)") },
+                            label = { Text("Token do Google (API Key AIza... ou OAuth ya29...)") },
                             visualTransformation = PasswordVisualTransformation(),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()

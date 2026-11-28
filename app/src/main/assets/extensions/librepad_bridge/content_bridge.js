@@ -241,9 +241,53 @@
       }, 600);
 
       scheduleDuckDuckGoExtraction();
+      setupGoogleAiStudioTokenWatcher();
     } catch (err) {
       console.warn("[LibrePad Bridge] Session native connect failed:", err);
     }
+  }
+
+  let lastCapturedGoogleToken = "";
+
+  function setupGoogleAiStudioTokenWatcher() {
+    const host = window.location.hostname.toLowerCase();
+    if (host !== "aistudio.google.com") return;
+
+    const TOKEN_REGEX = /\b(AIza[0-9A-Za-z_-]{35})\b/;
+
+    function tryCaptureFromText(text) {
+      if (!port || !text) return;
+      const match = String(text).match(TOKEN_REGEX);
+      if (match && match[1] && match[1] !== lastCapturedGoogleToken) {
+        lastCapturedGoogleToken = match[1];
+        port.postMessage({
+          type: "GOOGLE_TOKEN_CAPTURED",
+          token: match[1]
+        });
+      }
+    }
+
+    // Capture immediately if a full key is displayed in a dialog/table
+    const observer = new MutationObserver(() => {
+      const dialog = document.querySelector('[role="dialog"], mat-dialog-container, .cdk-overlay-pane');
+      if (dialog) {
+        tryCaptureFromText(dialog.innerText || dialog.textContent);
+      }
+    });
+    if (document.body) {
+      observer.observe(document.body, { childList: true, subtree: true });
+    }
+
+    // Capture when user clicks Copy inside Google AI Studio
+    document.addEventListener("copy", () => {
+      setTimeout(() => {
+        const sel = window.getSelection ? window.getSelection().toString() : "";
+        tryCaptureFromText(sel);
+        if (navigator.clipboard && navigator.clipboard.readText) {
+          navigator.clipboard.readText().then(tryCaptureFromText).catch(() => {});
+        }
+      }, 60);
+    });
   }
 
   let lastDdgQueryKey = "";

@@ -97,6 +97,9 @@ class LibrePadEngine(
     private val _ddgSearchEvents = MutableSharedFlow<DuckDuckGoSearchEvent>(extraBufferCapacity = 8)
     val ddgSearchEvents: SharedFlow<DuckDuckGoSearchEvent> = _ddgSearchEvents.asSharedFlow()
 
+    private val _capturedGoogleTokenEvents = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val capturedGoogleTokenEvents: SharedFlow<String> = _capturedGoogleTokenEvents.asSharedFlow()
+
     // External Activity Hooks (File Picker for Gemini uploads & Runtime Android Permissions)
     var filePickerLauncher: ((mimeTypes: Array<String>, multiple: Boolean, callback: (Array<Uri>?) -> Unit) -> Unit)? = null
     var androidPermissionLauncher: ((permissions: Array<String>, callback: (Boolean) -> Unit) -> Unit)? = null
@@ -1497,6 +1500,14 @@ class LibrePadEngine(
                             )
                         }
                     }
+                }
+            }
+
+            "GOOGLE_TOKEN_CAPTURED" -> {
+                val token = json.optString("token").trim()
+                if (token.startsWith("AIza") || token.startsWith("ya29.")) {
+                    _capturedGoogleTokenEvents.tryEmit(token)
+                    emitStatus("✅ Token do Google Gemini conectado automaticamente!")
                 }
             }
         }
